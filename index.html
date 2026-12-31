@@ -121,6 +121,7 @@ background:repeating-linear-gradient(90deg,rgba(236,238,238,.64) 0,rgba(226,229,
         <button id="backup" type="button">Back up</button>
         <button id="restore" type="button">Restore</button>
         <button id="newcover" type="button">Main cover</button>
+        <div id="nudge"><button id="up" type="button">Move up</button><button id="down" type="button">Move down</button></div>
         <button id="delpage" type="button">Delete page</button>
         <button id="delsec" type="button">Delete section</button>
       </div>
@@ -758,6 +759,11 @@ $('pagecover').onchange=async e=>{
   const now=pages[p.id];if(!now||now.deleted)return dropFiles([r.id]);
   const old=now.cover;now.cover=r.id;touch(now);render();$('scroll').scrollTop=0;dropFiles([old]);
 };
+let shift=0;
+const place2=n=>{shift=Math.max(-40,Math.min(90,n||0));document.documentElement.style.setProperty('--shift',shift+'px')};
+try{place2(+localStorage.getItem('nb-shift'))}catch(e){}
+const nudge=d=>{place2(shift+d);try{localStorage.setItem('nb-shift',shift)}catch(e){}};
+$('up').onclick=()=>nudge(-5);$('down').onclick=()=>nudge(5);
 $('newcover').onclick=()=>$('maincover').click();
 $('maincover').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -845,7 +851,8 @@ function stable(o){return JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array
 </style>
 <style>
 html,body{height:var(--h,100%)}
-#app{position:absolute;inset:0 0 auto;height:100%}
+#app{position:absolute;inset:var(--shift,0px) 0 auto;height:100%}
+#nudge{display:grid;grid-template-columns:1fr 1fr;gap:8px;grid-column:1/-1}
 .app #app{padding-top:calc(10px + env(safe-area-inset-top,0px));padding-bottom:max(10px,calc(env(safe-area-inset-bottom,0px) - 6px))}
 </style>
 <script>
@@ -855,8 +862,10 @@ html,body{height:var(--h,100%)}
   root.classList.add('app');
   const size=()=>{
     if(/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName))return;
-    const p=document.createElement('div');p.style.cssText='position:absolute;top:0;width:1px;height:100vh;visibility:hidden';
-    document.body.append(p);const full=p.offsetHeight;p.remove();
+    const p=document.createElement('div');p.style.cssText='position:absolute;top:0;width:1px;height:100vh;padding-top:env(safe-area-inset-top,0px);box-sizing:border-box;visibility:hidden';
+    document.body.append(p);const vh=p.offsetHeight,notch=parseFloat(getComputedStyle(p).paddingTop)||0;p.remove();
+    /* drawn under the status bar means the page starts at the very top, so it reaches the real screen height */
+    const tall=innerHeight>innerWidth?Math.max(screen.height,screen.width):0,full=notch>0&&tall-innerHeight<130?tall:vh;
     const fits=full>innerHeight+8&&full<=Math.max(screen.height,screen.width)+1;
     root.style.setProperty('--h',fits?full+'px':'100%');
   };
