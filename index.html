@@ -120,7 +120,7 @@ background:repeating-linear-gradient(90deg,rgba(236,238,238,.64) 0,rgba(226,229,
         <button id="home" type="button">Close notebook</button>
         <button id="backup" type="button">Back up</button>
         <button id="restore" type="button">Restore</button>
-        <button id="newcover" type="button">Cover photo</button>
+        <button id="newcover" type="button">Main cover</button>
         <button id="delpage" type="button">Delete page</button>
         <button id="delsec" type="button">Delete section</button>
       </div>
@@ -195,6 +195,13 @@ textarea::placeholder{color:var(--mute);opacity:.8}
 .tools .sw[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
 .tools .shut{position:absolute;right:0;top:4px;width:52px;height:46px;padding:14px 0 0;border:0;background:var(--c-silver);color:var(--sheet);font:600 20px/1 var(--mono);clip-path:polygon(50% 0,100% 100%,0 100%)}
 .empty{color:var(--mute)}
+#page{--px:clamp(14px,5vw,48px);--pt:22px}
+@media (max-width:600px){#page{--px:12px;--pt:16px}}
+.pcover{height:230px;margin:calc(-1*var(--pt)) calc(-1*var(--px)) 14px;border-bottom:1px solid var(--line);overflow:hidden}
+.pcover img{display:block;width:100%;height:100%;object-fit:cover}
+.coverset{display:flex;flex-direction:column;gap:8px;margin:0 0 14px}
+.coverset.pad{padding-right:84px}
+.coverset button{min-height:50px;font-size:14px;text-align:left;padding:0 12px}
 .loadall{display:block;margin:0 0 14px;min-height:50px;width:calc(100% - 84px);background:var(--ink);color:var(--sheet);font-size:14px}
 #dlg{border:1px solid #55595c;background:#222426;color:#dcdad4;padding:18px;width:min(420px,92vw);margin:10vh auto auto}
 #dlg::backdrop{background:#000a}
@@ -208,7 +215,8 @@ textarea::placeholder{color:var(--mute);opacity:.8}
 <input type="file" id="file" accept="video/*,image/jpeg,image/png,image/webp,image/gif" hidden>
 <input type="file" id="coverfile" accept="image/jpeg,image/png,image/webp" hidden>
 <input type="file" id="restorefile" hidden>
-<input type="file" id="maincover" accept="image/*" hidden>
+<input type="file" id="maincover" accept="image/jpeg,image/png,image/webp" hidden>
+<input type="file" id="pagecover" accept="image/jpeg,image/png,image/webp" hidden>
 <dialog id="dlg" aria-labelledby="dlgtitle"><form method="dialog"><h2 id="dlgtitle"></h2><div id="dlgfields"></div>
 <menu><button type="button" id="dlgno">Cancel</button><button type="submit" id="dlgok">OK</button></menu></form></dialog>
 <script>
@@ -293,12 +301,12 @@ addEventListener('pagehide',flushAll);addEventListener('online',flushAll);
 function touch(p){delete p.virtual;pages[p.id]=p;save('pages',p.id)}
 function putSec(s,patch){secs[s.id]={name:s.name,order:s.order,...secs[s.id],...patch};save('secs',s.id)}
 const dropFiles=ids=>{if(assets)ids.filter(Boolean).forEach(id=>assets.delete(id).catch(()=>{}))};
-const filesOf=p=>p.blocks.flatMap(b=>[b.assetId,b.coverId]);
+const filesOf=p=>[p.cover,...p.blocks.flatMap(b=>[b.assetId,b.coverId])];
 function erase(p){
   if(!p||p.deleted)return;
   p.blocks.forEach(b=>{if(b.type==='check'&&!p.parent)erase(pages[subId(p.id,b.id)])});
   const files=filesOf(p);
-  if(!p.virtual){p.deleted=true;p.blocks=[];save('pages',p.id)}
+  if(!p.virtual){p.deleted=true;p.blocks=[];delete p.cover;save('pages',p.id)}
   dropFiles(files);
 }
 
@@ -487,6 +495,17 @@ function render(){
   else{
     const on=inEdit(p),e=btn(on?'Done':'Edit',()=>{editing=on?'':cur+'/'+p.id;sel=fresh=null;render()},on?'Finish editing this page':'Edit this page');
     root.className='hasedit';e.className='editbtn';e.setAttribute('aria-pressed',on);root.append(e);
+    if(p.cover){const c=el('div','pcover'),im=el('img');im.src=nbStore.url(p.cover);im.alt='Page cover';c.append(im);root.append(c)}
+    if(on){
+      const c=el('div','coverset'+(p.cover?'':' pad'));
+      if(!si&&!i&&!g)c.append(btn('Edit main cover',()=>$('maincover').click()));
+      c.append(btn(p.cover?'Change page cover':'Add page cover',()=>{coverFor=p;$('pagecover').click()}));
+      if(p.cover)c.append(btn('Remove page cover',async()=>{
+        if(!await ask('Remove the cover of this page?',{ok:'Remove'}))return;
+        const old=p.cover;delete p.cover;touch(p);render();dropFiles([old]);
+      }));
+      root.append(c);
+    }
     if(g)root.append(goalHead(s,g));
     if(!Object.keys(pages).length&&!Object.keys(secs).length){const l=btn('Load my notes and cover',()=>$('restorefile').click());l.className='loadall';root.append(l)}
     p.blocks.forEach(b=>root.append(blockEl(p,b)));
@@ -730,6 +749,14 @@ $('backup').onclick=async()=>{
   flushAll();await new Promise(r=>setTimeout(r,400));
   try{const f=await nbStore.pack();if(await ask('Backup is ready. Save it to Files or iCloud Drive.',{ok:'Save'})){await nbStore.hand(f);age()}}
   catch(e){if(e?.name!=='AbortError')tell('The backup could not be saved. '+(e?.message||''))}
+};
+let coverFor=null;
+$('pagecover').onchange=async e=>{
+  const f=e.target.files[0],p=coverFor;e.target.value='';if(!f||!p)return;
+  if(p.virtual)touch(p);
+  const r=await upload(f);if(!r)return;
+  const now=pages[p.id];if(!now||now.deleted)return dropFiles([r.id]);
+  const old=now.cover;now.cover=r.id;touch(now);render();$('scroll').scrollTop=0;dropFiles([old]);
 };
 $('newcover').onclick=()=>$('maincover').click();
 $('maincover').onchange=async e=>{
