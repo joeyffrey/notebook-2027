@@ -120,6 +120,7 @@ background:repeating-linear-gradient(90deg,rgba(236,238,238,.64) 0,rgba(226,229,
         <button id="home" type="button">Close notebook</button>
         <button id="backup" type="button">Back up</button>
         <button id="restore" type="button">Restore</button>
+        <button id="newcover" type="button">Cover photo</button>
         <button id="delpage" type="button">Delete page</button>
         <button id="delsec" type="button">Delete section</button>
       </div>
@@ -194,6 +195,7 @@ textarea::placeholder{color:var(--mute);opacity:.8}
 .tools .sw[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
 .tools .shut{position:absolute;right:0;top:4px;width:52px;height:46px;padding:14px 0 0;border:0;background:var(--c-silver);color:var(--sheet);font:600 20px/1 var(--mono);clip-path:polygon(50% 0,100% 100%,0 100%)}
 .empty{color:var(--mute)}
+.loadall{display:block;margin:0 0 14px;min-height:50px;width:calc(100% - 84px);background:var(--ink);color:var(--sheet);font-size:14px}
 #dlg{border:1px solid #55595c;background:#222426;color:#dcdad4;padding:18px;width:min(420px,92vw);margin:10vh auto auto}
 #dlg::backdrop{background:#000a}
 #dlg h2{margin:0 0 6px;font:500 17px/1.4 var(--mono)}
@@ -206,6 +208,7 @@ textarea::placeholder{color:var(--mute);opacity:.8}
 <input type="file" id="file" accept="video/*,image/jpeg,image/png,image/webp,image/gif" hidden>
 <input type="file" id="coverfile" accept="image/jpeg,image/png,image/webp" hidden>
 <input type="file" id="restorefile" hidden>
+<input type="file" id="maincover" accept="image/*" hidden>
 <dialog id="dlg" aria-labelledby="dlgtitle"><form method="dialog"><h2 id="dlgtitle"></h2><div id="dlgfields"></div>
 <menu><button type="button" id="dlgno">Cancel</button><button type="submit" id="dlgok">OK</button></menu></form></dialog>
 <script>
@@ -235,7 +238,7 @@ function starter(s){
   const b=[{id:'h',type:'title',text:s.name,font:'garamond'}];
   if(s.id==='vision')b.push({id:'a',type:'sub',text:'By December 2027 I have',font:'narrow',color:'silver'},{id:'b',type:'check',text:''},{id:'c',type:'check',text:''},{id:'d',type:'check',text:''});
   else b.push({id:'b',type:'check',text:''});
-  return {id:s.id+(pages[s.id+'-p1']?'-fresh':'-p1'),sec:s.id,order:0,tone:'graphite',blocks:b,virtual:true};
+  return {id:s.id+(pages[s.id+'-p1']?'-fresh':'-p1'),sec:s.id,order:0,tone:s.id==='vision'?'concrete':'graphite',blocks:b,virtual:true};
 }
 function secPages(sid){
   const l=Object.values(pages).filter(p=>p.sec===sid&&!p.deleted&&!p.parent).sort((a,b)=>a.order-b.order);
@@ -485,6 +488,7 @@ function render(){
     const on=inEdit(p),e=btn(on?'Done':'Edit',()=>{editing=on?'':cur+'/'+p.id;sel=fresh=null;render()},on?'Finish editing this page':'Edit this page');
     root.className='hasedit';e.className='editbtn';e.setAttribute('aria-pressed',on);root.append(e);
     if(g)root.append(goalHead(s,g));
+    if(!Object.keys(pages).length&&!Object.keys(secs).length){const l=btn('Load my notes and cover',()=>$('restorefile').click());l.className='loadall';root.append(l)}
     p.blocks.forEach(b=>root.append(blockEl(p,b)));
     if(!p.blocks.length&&!g)root.append(el('p','empty','Empty page. Add something with the buttons below.'));
   }
@@ -727,6 +731,11 @@ $('backup').onclick=async()=>{
   try{const f=await nbStore.pack();if(await ask('Backup is ready. Save it to Files or iCloud Drive.',{ok:'Save'})){await nbStore.hand(f);age()}}
   catch(e){if(e?.name!=='AbortError')tell('The backup could not be saved. '+(e?.message||''))}
 };
+$('newcover').onclick=()=>$('maincover').click();
+$('maincover').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{$('cvimg').src=await nbStore.setCover(await shrink(f));closeBook()}catch(x){tell('This picture could not be used. '+(x?.message||''))}
+};
 $('restore').onclick=()=>$('restorefile').click();
 $('restorefile').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -807,5 +816,26 @@ function stable(o){return JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array
 #add b{font-size:19px;line-height:1;font-weight:500}
 @media (max-height:480px){#add button{flex-direction:row;gap:6px;min-height:44px}}
 </style>
+<style>
+html,body{height:var(--h,100%)}
+#app{position:absolute;inset:0 0 auto;height:100%}
+.app #app{padding-top:calc(10px + env(safe-area-inset-top,0px));padding-bottom:max(10px,calc(env(safe-area-inset-bottom,0px) - 6px))}
+</style>
+<script>
+(()=>{
+  const root=document.documentElement;
+  if(!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches)return;
+  root.classList.add('app');
+  const size=()=>{
+    if(/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName))return;
+    const p=document.createElement('div');p.style.cssText='position:absolute;top:0;width:1px;height:100vh;visibility:hidden';
+    document.body.append(p);const full=p.offsetHeight;p.remove();
+    const fits=full>innerHeight+8&&full<=Math.max(screen.height,screen.width)+1;
+    root.style.setProperty('--h',fits?full+'px':'100%');
+  };
+  size();addEventListener('load',size);addEventListener('resize',size);
+  addEventListener('focusout',()=>setTimeout(()=>{if(!/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName))scrollTo(0,0)},120));
+})();
+</script>
 </body>
 </html>

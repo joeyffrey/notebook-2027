@@ -34,6 +34,12 @@ window.claude={use:async n=>{try{await opened}catch(e){return null}return n==='d
 window.nbStore={
   url:id=>urls[id]||'',
   cover:async()=>{await filesIn;return urls.cover},
+  async setCover(b){
+    const im=new Image(),u=URL.createObjectURL(b);im.src=u;await im.decode();
+    const f={type:b.type,data:await b.arrayBuffer()};
+    await tx(['files'],'readwrite',t=>req(t.objectStore('files').put(f,'cover')));
+    if(urls.cover)URL.revokeObjectURL(urls.cover);return urls.cover=u;
+  },
   lastBackup:()=>+localStorage.getItem('nb-backup')||0,
   async pack(){
     const docs=await all('docs'),files=await all('files');
